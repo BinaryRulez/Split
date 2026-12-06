@@ -1,0 +1,16 @@
+# Windows (.NET)
+bin/
+obj/
+out/
+.vs/
+*.user
+*.suo
+# macOS (Swift)
+.build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+.DS_Store
+# both
+dist/
+__pycache__/

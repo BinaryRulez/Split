@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to Split. Versions follow [Semantic Versioning](https://semver.org/) and are shared by
+the Windows and macOS apps. CI publishes a GitHub release for each version listed here when `VERSION` is
+bumped on `main`.
+
+## [4.0.0] - 2026-12-06
+
+First release of Split as one project for **Windows and macOS**. It replaces the two single-file installers
+(`installer-split-3.3.sh` for the Mac, `installer-split-windows-1.0.ps1` for Windows): the apps are now built
+by GitHub Actions and installed with one command, so nothing is compiled on your computer any more. The
+version jumps to 4.0.0 to follow the Mac version, the older of the two.
+
+Both apps keep every feature of the versions they replace, and gain:
+
+- **English and French**: follows the system language by default, selectable from the menu (*Language*).
+- **Check for updates** from the menu; downloads are verified with SHA-256.
+- **Website** and **Uninstall Split…** entries in the menu.
+
+### Windows (was 1.0)
+- A single `Split.exe` (.NET Framework 4.8, built into Windows 10 and 11) that installs itself per user on
+  double-click, with no admin rights, in the same place as before (`%LOCALAPPDATA%\Programs\Split`).
+  Your settings and templates (`%APPDATA%\Split`) are kept.
+- Listed in *Settings › Apps › Installed apps*, with a clean uninstaller.
+- Install or update with `irm https://raw.githubusercontent.com/BinaryRulez/Split/main/install.ps1 | iex`.
+
+### macOS (was 3.3)
+- Universal app (Apple Silicon and Intel), installed in `~/Applications`, with no admin rights.
+- Install or update with `curl -fsSL https://raw.githubusercontent.com/BinaryRulez/Split/main/install.sh | bash`.
+  As before, the app is signed on your Mac with the local certificate *Split Local Code Signing*, so the
+  Accessibility permission is kept from one update to the next.
+- New identifier `com.binaryrulez.split`: your settings and templates are copied over at first launch, the
+  previous `/Applications/Split.app` is removed, and macOS asks for the Accessibility permission one last time.
+- Starts at login by default (can be turned off in the menu).

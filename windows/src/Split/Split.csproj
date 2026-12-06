@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- .NET Framework 4.8 ships with Windows 10 and 11: the exe needs no runtime install. -->
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>Split</AssemblyName>
+    <RootNamespace>SplitApp</RootNamespace>
+    <ApplicationIcon>Resources\Split.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The version lives in /VERSION (shared with the macOS app): bump it and push to main to publish a release. -->
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\..\..\VERSION').Trim())</Version>
+    <Product>Split</Product>
+    <Company>BinaryRulez</Company>
+    <Authors>BinaryRulez</Authors>
+    <Copyright>Copyright (c) 2026 BinaryRulez</Copyright>
+    <Description>Split - windows side by side in one click</Description>
+    <DebugType>embedded</DebugType>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\Split.ico" LogicalName="Split.app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Lets any machine (including Linux) build against the .NET Framework 4.8 reference assemblies. -->
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

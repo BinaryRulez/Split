@@ -1,0 +1,147 @@
+name: CI
+
+# Every push and pull request is built and tested on Windows and on macOS.
+# A push to main whose VERSION holds a version without a release publishes that release,
+# with both apps: Split.exe (Windows) and Split.zip (macOS).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Read version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          v="$(tr -d '[:space:]' < VERSION)"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION must contain MAJOR.MINOR.PATCH, found '$v'"; exit 1; }
+          grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version $v"
+
+  windows:
+    name: Windows - build and test
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build
+        run: dotnet build windows/src/Split/Split.csproj -c Release -o out --nologo
+
+      - name: Check install.ps1 syntax
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | Out-String | Write-Host; throw 'install.ps1 has syntax errors' }
+
+      - name: Smoke tests
+        shell: pwsh
+        run: ./windows/tests/smoke.ps1 -Exe out/Split.exe -ExpectedVersion ${{ needs.version.outputs.version }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Split-windows
+          path: out/Split.exe
+          if-no-files-found: error
+
+  mac:
+    name: macOS - build and test
+    needs: version
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the app (Apple Silicon + Intel)
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: mac/scripts/ci-run.sh mac/scripts/build-app.sh
+
+      # Run with macOS's /bin/bash (bash 3.2), like on a user's Mac: installs the app,
+      # checks that it runs, then uninstalls it. Ad-hoc signature: no keychain on the runner.
+      - name: Test install.sh (install, start, uninstall)
+        run: |
+          SPLIT_ZIP="$PWD/mac/dist/Split.zip" SPLIT_SIGN=adhoc /bin/bash install.sh
+          test -x "$HOME/Applications/Split.app/Contents/MacOS/Split"
+          sleep 5
+          pgrep -x Split || { echo "::error::Split is not running after install"; exit 1; }
+          /bin/bash install.sh --uninstall
+          test ! -e "$HOME/Applications/Split.app"
+          ! pgrep -x Split
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Split-mac
+          path: mac/dist/Split.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: [version, windows, mac]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists: nothing to publish."
+            exit 0
+          fi
+          # Install scripts published with the release, pointing to this repository (useful for forks).
+          sed 's#BinaryRulez/Split#${{ github.repository }}#g' install.sh > dist/install.sh
+          sed 's#BinaryRulez/Split#${{ github.repository }}#g' install.ps1 > dist/install.ps1
+          (cd dist && sha256sum Split.exe Split.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+          # Release notes = the CHANGELOG section of this version.
+          awk -v v="$VERSION" '/^## \[/ { p = index($0, "[" v "]") > 0; next } p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "Split $VERSION" > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ---
+          **Windows** (PowerShell, no admin rights needed):
+          ```powershell
+          irm https://raw.githubusercontent.com/BinaryRulez/Split/main/install.ps1 | iex
+          ```
+          Or download `Split.exe` below and double-click it.
+
+          **macOS** (Terminal, no admin rights needed):
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/BinaryRulez/Split/main/install.sh | bash
+          ```
+
+          Already installed? Right-click the Split icon › *Check for updates*.
+          NOTES
+          sed -i 's#BinaryRulez/Split#${{ github.repository }}#g' notes.md
+          gh release create "$tag" dist/Split.exe dist/Split.zip dist/SHA256SUMS.txt dist/install.sh dist/install.ps1 \
+            --title "Split $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
