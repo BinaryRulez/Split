@@ -66,7 +66,9 @@ jobs:
   mac:
     name: macOS - build and test
     needs: version
-    runs-on: macos-15
+    # Intel image: GitHub's Apple Silicon macOS runners are often short of capacity. The app is still
+    # built for both Apple Silicon and Intel (universal binary).
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
 
