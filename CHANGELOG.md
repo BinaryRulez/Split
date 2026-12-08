@@ -4,6 +4,18 @@ All notable changes to Split. Versions follow [Semantic Versioning](https://semv
 the Windows and macOS apps. CI publishes a GitHub release for each version listed here when `VERSION` is
 bumped on `main`.
 
+## [4.1.0] - 2026-12-08
+
+### Changed
+- **Turning Split back on brings back your working setup.** The automatic positions take the windows of
+  the previous split again, in the same places, even if other windows came in front of them in the
+  meantime, instead of the most recent windows. Windows set in *Window order* or in a template are found
+  too.
+- Those windows come back even if they were minimized (Dock or taskbar), or if their app was hidden on
+  the Mac; *Put back as before* minimizes them again.
+- On the Mac, every window of the split comes to the front when Split turns on, including the ones of
+  other apps: before, only the first app came forward and the others could stay behind.
+
 ## [4.0.0] - 2026-12-06
 
 First release of Split as one project for **Windows and macOS**. It replaces the two single-file installers
