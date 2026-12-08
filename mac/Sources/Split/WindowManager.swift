@@ -49,6 +49,11 @@ enum WindowManager {
     static var swappedOut: [Placed] = []
     /// Fenêtres qui étaient réduites avant d'entrer dans le split : elles y retournent au « remettre comme avant ».
     static var reMinimize: [AXUIElement] = []
+    /// Fenêtres du dernier split, par position : le split suivant les reprend en priorité dans ses
+    /// positions automatiques, même si d'autres fenêtres sont passées devant entre-temps.
+    static var remembered: [(pid: pid_t, wid: CGWindowID)?] = []
+    /// Fenêtres sorties du Dock juste avant un split : elles y retournent au « remettre comme avant ».
+    private static var revived: [AXUIElement] = []
     private static var busy = false
 
     /// Un appui = split. Appui suivant (si rien n'a bougé entre-temps) = retour à la disposition d'avant.
@@ -63,6 +68,9 @@ enum WindowManager {
             return
         }
         var delay: Double = 0
+        // Fenêtres à retrouver (split précédent, fenêtres précises des réglages) réduites ou masquées :
+        // on les fait revenir à l'écran, le temps de l'animation, avant de splitter.
+        if reviveForSplit() { delay = 0.6 }
         // Fenêtre en plein écran : on la fait d'abord revenir sur le bureau.
         if let fs = focusedFullScreenWindow() {
             setFullScreen(fs, false)
@@ -378,6 +386,12 @@ enum WindowManager {
 
     static func restore() {
         dragging = nil
+        if lastSplit.contains(where: { !$0.detached }) {
+            remembered = lastSplit.map { p -> (pid: pid_t, wid: CGWindowID)? in
+                guard !p.detached, let wid = windowID(p.element) else { return nil }
+                return (pid: p.pid, wid: wid)
+            }
+        }
         for p in lastSplit where !p.detached { setFrame(p.element, p.original, pid: p.pid) }
         for el in reMinimize { setMinimized(el, true) }
         reMinimize = []
@@ -424,7 +438,14 @@ enum WindowManager {
                 assigned[i] = pool.remove(at: idx)
             }
         }
-        // 3) Le reste : les fenêtres de la plus récente à la plus ancienne.
+        // 3) Positions automatiques : d'abord les fenêtres du split précédent, à la même place.
+        for i in 0..<min(count, remembered.count) where assigned[i] == nil && choices[i].app.isEmpty {
+            guard let r = remembered[i] else { continue }
+            if let idx = pool.firstIndex(where: { $0.pid == r.pid && $0.wid == r.wid }) {
+                assigned[i] = pool.remove(at: idx)
+            }
+        }
+        // 4) Le reste : les fenêtres de la plus récente à la plus ancienne.
         for i in 0..<count where assigned[i] == nil {
             if !pool.isEmpty { assigned[i] = pool.removeFirst() }
         }
@@ -451,14 +472,17 @@ enum WindowManager {
             targets.append((el: w.element, pid: w.pid, rect: target))
         }
 
-        // Fenêtre n°1 au premier plan.
-        for w in chosen.reversed() { AXUIElementPerformAction(w.element, kAXRaiseAction as CFString) }
-        if let first = chosen.first { NSRunningApplication(processIdentifier: first.pid)?.activate(options: []) }
         lastSplit = placed
         lastArrange = Date()
         dragging = nil
         swappedOut = []
-        reMinimize = []
+        // Les fenêtres sorties du Dock pour ce split y retourneront au « remettre comme avant » ;
+        // celles qui n'ont finalement pas trouvé de place y retournent tout de suite.
+        reMinimize = revived.filter { el in placed.contains { !$0.empty && CFEqual($0.element, el) } }
+        for el in revived where !reMinimize.contains(where: { CFEqual($0, el) }) { setMinimized(el, true) }
+        revived = []
+        // Toutes les fenêtres du split au premier plan, même celles d'autres apps, la n°1 tout devant.
+        bringSplitToFront()
         generation += 1
         settle(targets)
         return true
@@ -506,9 +530,13 @@ enum WindowManager {
         lastArrange = Date()
         settle(targets)
         if raise {
+            // Chaque app est activée à son tour (de la dernière à la n°1) : un simple « raise » laisserait
+            // les fenêtres des autres apps derrière l'app au premier plan.
             let docked = out.filter { !$0.detached }
-            for p in docked.reversed() { AXUIElementPerformAction(p.element, kAXRaiseAction as CFString) }
-            if let f = docked.first { NSRunningApplication(processIdentifier: f.pid)?.activate(options: []) }
+            for p in docked.reversed() {
+                AXUIElementPerformAction(p.element, kAXRaiseAction as CFString)
+                NSRunningApplication(processIdentifier: p.pid)?.activate(options: [])
+            }
         }
         return out
     }
@@ -584,6 +612,37 @@ enum WindowManager {
 
     static func setMinimized(_ el: AXUIElement, _ on: Bool) {
         AXUIElementSetAttributeValue(el, kAXMinimizedAttribute as CFString, on ? kCFBooleanTrue : kCFBooleanFalse)
+    }
+
+    /// Avant un split : fait revenir à l'écran les fenêtres que ce split va reprendre si elles sont réduites
+    /// dans le Dock ou si leur app est masquée (fenêtres du split précédent, fenêtres précises des réglages).
+    /// Renvoie true s'il faut laisser à macOS le temps de les ressortir.
+    static func reviveForSplit() -> Bool {
+        let p = Prefs.shared
+        let choices = p.slots.map { SlotChoice($0) }
+        var wanted: [(pid: pid_t, wid: CGWindowID)] = []
+        for i in 0..<p.count {
+            if let wid = choices[i].windowID, !choices[i].app.isEmpty {
+                for app in NSRunningApplication.runningApplications(withBundleIdentifier: choices[i].app) {
+                    wanted.append((pid: app.processIdentifier, wid: wid))
+                }
+            } else if choices[i].app.isEmpty, i < remembered.count, let r = remembered[i] {
+                wanted.append(r)
+            }
+        }
+        var waited = false
+        revived = []
+        for w in wanted {
+            guard let app = NSRunningApplication(processIdentifier: w.pid),
+                  let el = standardWindows(pid: w.pid).first(where: { windowID($0) == w.wid }) else { continue }
+            if app.isHidden { app.unhide(); waited = true }
+            if isMinimized(el) {
+                setMinimized(el, false)
+                revived.append(el)
+                waited = true
+            }
+        }
+        return waited
     }
 
     /// Toutes les vraies fenêtres d'une app, y compris celles réduites dans le Dock.

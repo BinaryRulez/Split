@@ -44,6 +44,8 @@ namespace SplitApp
     {
         public static List<Placed> Split = new List<Placed>();
         static readonly List<Placed> swappedOut = new List<Placed>();
+        /// <summary>Fenêtres du dernier split, par position : le split suivant les reprend en priorité.</summary>
+        static IntPtr[] remembered = new IntPtr[0];
         public static event Action Changed;
 
         static DateTime lastArrange = DateTime.MinValue;
@@ -99,28 +101,53 @@ namespace SplitApp
         {
             Prefs p = Prefs.P;
             int count = p.Count;
-            List<WinRef> pool = Win.Ordered();
+            // Fenêtres à l'écran d'abord (de la plus récente à la plus ancienne), puis celles réduites.
+            List<WinRef> pool = Win.AllWithMinimized().OrderBy(w => w.Minimized ? 1 : 0).ToList();
             WinRef[] assigned = new WinRef[count];
             SlotChoice[] choices = new SlotChoice[count];
             for (int i = 0; i < count; i++) choices[i] = new SlotChoice(p.Slots[i]);
+            Func<Func<WinRef, bool>, bool, WinRef> take = delegate (Func<WinRef, bool> match, bool allowMinimized)
+            {
+                int idx = pool.FindIndex(w => (allowMinimized || !w.Minimized) && match(w));
+                if (idx < 0) return null;
+                WinRef found = pool[idx];
+                pool.RemoveAt(idx);
+                return found;
+            };
 
-            // 1) Positions réservées à une fenêtre précise.
+            // 1) Positions réservées à une fenêtre précise (même réduite).
             for (int i = 0; i < count; i++)
             {
                 if (choices[i].Hwnd == IntPtr.Zero) continue;
-                int idx = pool.FindIndex(w => w.Hwnd == choices[i].Hwnd && w.Exe == choices[i].App);
-                if (idx >= 0) { assigned[i] = pool[idx]; pool.RemoveAt(idx); }
+                int k = i;
+                assigned[i] = take(w => w.Hwnd == choices[k].Hwnd && w.Exe == choices[k].App, true);
             }
-            // 2) Positions réservées à une app : sa fenêtre la plus récente.
+            // 2) Positions réservées à une app : sa fenêtre la plus récente (une réduite s'il n'y en a pas à l'écran).
             for (int i = 0; i < count; i++)
             {
                 if (assigned[i] != null || choices[i].App.Length == 0) continue;
-                int idx = pool.FindIndex(w => w.Exe == choices[i].App);
-                if (idx >= 0) { assigned[i] = pool[idx]; pool.RemoveAt(idx); }
+                int k = i;
+                assigned[i] = take(w => w.Exe == choices[k].App, true);
             }
-            // 3) Le reste : les fenêtres de la plus récente à la plus ancienne.
+            // 3) Positions automatiques : on retrouve d'abord les fenêtres du split précédent, à la même place,
+            //    même si d'autres fenêtres sont passées devant ou si elles ont été réduites entre-temps.
+            for (int i = 0; i < count && i < remembered.Length; i++)
+            {
+                if (assigned[i] != null || choices[i].App.Length > 0 || remembered[i] == IntPtr.Zero) continue;
+                IntPtr h = remembered[i];
+                assigned[i] = take(w => w.Hwnd == h, true);
+            }
+            // 4) Le reste : les fenêtres à l'écran, de la plus récente à la plus ancienne.
             for (int i = 0; i < count; i++)
-                if (assigned[i] == null && pool.Count > 0) { assigned[i] = pool[0]; pool.RemoveAt(0); }
+                if (assigned[i] == null) assigned[i] = take(w => true, false);
+
+            // Les fenêtres réduites choisies reviennent à l'écran (et retourneront dans la barre des tâches au « remettre comme avant »).
+            foreach (WinRef w in assigned)
+            {
+                if (w == null || !w.Minimized) continue;
+                Win.Unminimize(w.Hwnd);
+                w.Bounds = Win.Frame(w.Hwnd);
+            }
 
             // Toujours la disposition choisie : les zones sans fenêtre restent vides (orange).
             WinRef first = assigned.FirstOrDefault(w => w != null);
@@ -137,6 +164,7 @@ namespace SplitApp
                 Placed pl = new Placed();
                 pl.Hwnd = w.Hwnd; pl.Pid = w.Pid;
                 pl.WasMaximized = Win.IsMaximized(w.Hwnd);
+                pl.WasMinimized = w.Minimized;
                 pl.Original = Win.Frame(w.Hwnd);
                 Win.SetFrame(w.Hwnd, rects[i]);
                 pl.Applied = Win.Frame(w.Hwnd);
@@ -159,7 +187,7 @@ namespace SplitApp
             if (p.Empty || !Win.Alive(p.Hwnd)) return;
             Win.SetFrame(p.Hwnd, p.Original);
             if (p.WasMaximized) Win.Maximize(p.Hwnd);
-            else if (p.WasMinimized) Win.Minimize(p.Hwnd);
+            if (p.WasMinimized) Win.Minimize(p.Hwnd);   // une fenêtre agrandie puis réduite retrouve les deux états
         }
 
         /// <summary>Remet les fenêtres du split comme avant (les fenêtres détachées restent où tu les as mises).</summary>
@@ -167,6 +195,8 @@ namespace SplitApp
         {
             generation++;
             dragging = -1;
+            // Retenues pour le prochain split : ses positions automatiques reprendront ces fenêtres.
+            if (Split.Any(p => p.Docked)) remembered = Split.Select(p => p.Docked ? p.Hwnd : IntPtr.Zero).ToArray();
             foreach (Placed p in Split) if (p.Docked) RestoreOne(p);
             foreach (Placed p in swappedOut) if (!Split.Any(q => q.Docked && q.Hwnd == p.Hwnd)) RestoreOne(p);
             Placed f = Split.FirstOrDefault(p => p.Docked && Win.Alive(p.Hwnd) && !p.WasMinimized);

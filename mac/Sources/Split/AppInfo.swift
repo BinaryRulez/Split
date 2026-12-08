@@ -42,7 +42,9 @@ enum AppInfo {
                                "Split, ses réglages, ses templates et son autorisation Accessibilité sont supprimés. Tes fenêtres restent où elles sont.")
         a.addButton(withTitle: tr("Uninstall", "Désinstaller"))
         a.addButton(withTitle: tr("Cancel", "Annuler"))
-        guard Front.run(a) == .alertFirstButtonReturn else { return }
+        Front.show()
+        guard Front.run(a) == .alertFirstButtonReturn else { Front.hide(); return }
+        Front.hide()
         if WindowManager.stageManagerWasOn { StageManager.set(true) }
         removeTraces()
         NSWorkspace.shared.recycle([Bundle.main.bundleURL]) { _, _ in
@@ -73,7 +75,9 @@ enum Updater {
             } else {
                 result = .failure(NSError(domain: "Split", code: 1, userInfo: [NSLocalizedDescriptionKey: tr("Unexpected answer from GitHub", "Réponse inattendue de GitHub")]))
             }
-            DispatchQueue.main.async { done(result) }
+            // On a fresh run-loop turn rather than in a GCD block: the alerts shown from `done` run a modal
+            // loop, and a modal alert started inside a main-queue block did not respond to its buttons.
+            RunLoop.main.perform(inModes: [.default]) { done(result) }
         }.resume()
     }
 
@@ -89,6 +93,10 @@ enum Updater {
 
     static func checkInteractively() {
         latest { result in
+            // Like every other alert of Split: a menu bar app must become a regular app for its alert
+            // to be key and clickable, then goes back to the menu bar.
+            Front.show()
+            defer { Front.hide() }
             switch result {
             case .failure(let e):
                 alert(tr("Could not check for updates", "Impossible de rechercher une mise à jour"), e.localizedDescription)
@@ -110,7 +118,6 @@ enum Updater {
                 default: break
                 }
             }
-            Front.hide()
         }
     }
 
@@ -125,7 +132,9 @@ enum Updater {
             try p.run()
             if Prefs.shared.showToast { Toast.show(tr("Updating Split…", "Mise à jour de Split…"), symbol: "arrow.down.circle.fill", color: .systemBlue) }
         } catch {
+            Front.show()
             alert(tr("Update failed", "La mise à jour a échoué"), error.localizedDescription)
+            Front.hide()
         }
     }
 
@@ -134,6 +143,5 @@ enum Updater {
         a.messageText = title
         a.informativeText = text
         _ = Front.run(a)
-        Front.hide()
     }
 }
