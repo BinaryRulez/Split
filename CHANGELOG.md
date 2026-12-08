@@ -16,6 +16,10 @@ bumped on `main`.
 - On the Mac, every window of the split comes to the front when Split turns on, including the ones of
   other apps: before, only the first app came forward and the others could stay behind.
 
+### Fixed
+- macOS: the **OK** button of the *Check for updates* message (and of the other update and uninstall
+  messages) did not close it.
+
 ## [4.0.0] - 2026-12-06
 
 First release of Split as one project for **Windows and macOS**. It replaces the two single-file installers
