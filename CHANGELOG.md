@@ -4,6 +4,24 @@ All notable changes to Split. Versions follow [Semantic Versioning](https://semv
 the Windows and macOS apps. CI publishes a GitHub release for each version listed here when `VERSION` is
 bumped on `main`.
 
+## [4.2.0] - 2026-12-15
+
+### Added
+- **Split follows your virtual desktops** (Spaces on the Mac, the desktops of *Task view* on Windows).
+  Each desktop has its own split: turning Split on or off only acts on the desktop you are on, takes
+  only the windows of that desktop, and the split of the other desktops stays as it is. Come back to a
+  desktop and its split is still there: the icon shows its state, the shortcut puts it back as before.
+- Each desktop keeps its own layout, window order, proportions and spacing. A desktop you have never
+  used with Split starts from a copy of the current layout. Menu › *One layout per desktop* (on by
+  default) turns this off to share one layout between all desktops; the split itself stays per desktop.
+- The menu shows the desktop number next to *Arrange* when there are several desktops.
+
+### Notes
+- macOS has no public way to know the current desktop: Split reads it the way Amethyst or yabai do.
+  If a future macOS version removes it, Split simply works as before (one desktop).
+- With several screens on the Mac (*Displays have separate Spaces*), the desktop that counts is the
+  one of the screen where the split is, or where the pointer is when no split is on.
+
 ## [4.1.0] - 2026-12-08
 
 ### Changed

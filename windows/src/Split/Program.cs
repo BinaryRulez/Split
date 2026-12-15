@@ -76,6 +76,7 @@ namespace SplitApp
                 Log.Write("SELFTEST FAILED: " + what);
             }
 
+            Prefs.ReadOnly = true;
             Check(AppInfo.Version.Major >= 1, "assembly version is set from VERSION");
             using (var icon = AppIcon.Load(new Size(16, 16))) Check(icon.Width == 16, "16 px icon is embedded");
 
@@ -104,6 +105,23 @@ namespace SplitApp
                   && Math.Abs(back.RatioA - 0.4) < 1e-9 && back.Slots[0] == t.Slots[0], "template encode / decode");
             var sc = new SlotChoice(t.Slots[0]);
             Check(sc.App == @"c:\apps\editor.exe" && sc.Hwnd == new IntPtr(1234), "slot choice with a precise window");
+
+            // Each virtual desktop keeps its own layout; a new desktop starts from a copy of the current one.
+            var p = Prefs.P;
+            p.PerDesktop = true; p.Desk = "a";
+            p.Count = 3; p.Layout3 = "columns"; p.Gap = 4; p.Slots[1] = @"c:\apps\mail.exe"; p.RatioTable["3c"] = new[] { 0.5, 0.25 };
+            p.SwitchDesk("b");
+            Check(p.Count == 3 && p.Slots[1] == @"c:\apps\mail.exe", "new desktop starts from a copy of the layout");
+            p.Count = 2; p.Gap = 16; p.Slots[1] = ""; p.RatioTable.Clear();
+            p.SwitchDesk("a");
+            Check(p.Count == 3 && p.Gap == 4 && p.Layout3 == "columns" && p.Slots[1] == @"c:\apps\mail.exe"
+                  && Math.Abs(p.Ratios("3c")[0] - 0.5) < 1e-9, "desktop A gets its layout back");
+            p.SwitchDesk("b");
+            Check(p.Count == 2 && p.Gap == 16 && p.Slots[1] == "" && !p.RatioTable.ContainsKey("3c"), "desktop B gets its layout back");
+            p.PerDesktop = false;
+            p.SwitchDesk("a");
+            Check(p.Count == 2 && p.Desk == "a", "one layout for all desktops when the option is off");
+            Check(Desktops.Current() != null, "current virtual desktop can be read");
 
             // Update checksum list.
             const string sums = "0123abcd  Split.zip\nDEADBEEF  Split.exe\n";

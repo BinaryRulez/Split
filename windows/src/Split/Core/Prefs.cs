@@ -27,7 +27,7 @@ namespace SplitApp
         public string[] Slots = new string[] { "", "", "", "" };
         public double RatioA = -1, RatioB = -1;   // -1 = répartition par défaut
 
-        const char Sep = '\u001F';
+        internal const char Sep = '\u001F';
 
         public string Encode()
         {
@@ -120,6 +120,12 @@ namespace SplitApp
         public List<Template> Templates = new List<Template>();
         public bool FirstRun = true;
         public string Language = "auto";   // auto | en | fr
+        /// <summary>Chaque bureau virtuel a sa propre disposition (nombre de fenêtres, apps, proportions, espacement).</summary>
+        public bool PerDesktop = true;
+        /// <summary>Disposition de chaque bureau virtuel (sauf celui affiché, dont la disposition est dans les champs ci-dessus).</summary>
+        public readonly Dictionary<string, string> DeskLayouts = new Dictionary<string, string>();
+        /// <summary>Bureau auquel appartient la disposition des champs ci-dessus.</summary>
+        public string Desk = "";
 
         public static readonly Dictionary<string, double[]> DefaultRatios = new Dictionary<string, double[]>
         {
@@ -143,6 +149,48 @@ namespace SplitApp
         public void SetRatios(string kind, double a, double b)
         {
             RatioTable[kind] = Layouts.Clamp(kind, a, b);
+            Save();
+        }
+
+        /// <summary>La disposition actuelle, en une ligne (proportions de toutes les dispositions comprises).</summary>
+        public string LayoutSnapshot()
+        {
+            StringBuilder sb = new StringBuilder(Template.FromCurrent("desk").Encode());
+            foreach (KeyValuePair<string, double[]> kv in RatioTable)
+                sb.Append(Template.Sep).Append(kv.Key).Append('=').Append(Ui.Inv(kv.Value[0])).Append(';').Append(Ui.Inv(kv.Value[1]));
+            return sb.ToString();
+        }
+
+        void ApplySnapshot(string s)
+        {
+            Template t = Template.Decode(s);
+            if (t == null) return;
+            Count = t.Count; Layout2 = t.Layout2; Layout3 = t.Layout3; Gap = t.Gap;
+            Slots = (string[])t.Slots.Clone();
+            RatioTable.Clear();
+            string[] f = s.Split(Template.Sep);
+            for (int i = 11; i < f.Length; i++)
+            {
+                int eq = f[i].IndexOf('=');
+                if (eq <= 0) continue;
+                string[] ab = f[i].Substring(eq + 1).Split(';');
+                if (ab.Length == 2) RatioTable[f[i].Substring(0, eq)] = new double[] { Ui.ParseD(ab[0], 0.5), Ui.ParseD(ab[1], 0.5) };
+            }
+        }
+
+        /// <summary>On passe sur un autre bureau virtuel : on range la disposition du bureau quitté et on reprend
+        /// celle du nouveau. Un bureau jamais vu démarre avec une copie de la disposition actuelle.</summary>
+        public void SwitchDesk(string to)
+        {
+            if (to == Desk) return;
+            if (PerDesktop)
+            {
+                DeskLayouts[Desk] = LayoutSnapshot();
+                string s;
+                if (DeskLayouts.TryGetValue(to, out s)) ApplySnapshot(s);
+                DeskLayouts.Remove(to);
+            }
+            Desk = to;
             Save();
         }
 
@@ -176,9 +224,12 @@ namespace SplitApp
                         case "hotKey": HotKey = (uint)Ui.ParseI(v, (int)Keys.S); break;
                         case "showToast": ShowToast = v == "1"; break;
                         case "language": Language = v == "en" || v == "fr" ? v : "auto"; break;
+                        case "perDesktop": PerDesktop = v != "0"; break;
+                        case "desk": Desk = v; break;
                         case "template": Template t = Template.Decode(v); if (t != null) Templates.Add(t); break;
                         default:
-                            if (k.StartsWith("ratio."))
+                            if (k.StartsWith("desk.")) DeskLayouts[k.Substring(5)] = v;
+                            else if (k.StartsWith("ratio."))
                             {
                                 string[] ab = v.Split(';');
                                 if (ab.Length == 2) RatioTable[k.Substring(6)] = new double[] { Ui.ParseD(ab[0], 0.5), Ui.ParseD(ab[1], 0.5) };
@@ -191,8 +242,12 @@ namespace SplitApp
             catch (Exception) { /* réglages illisibles : on garde les valeurs par défaut */ }
         }
 
+        /// <summary>Auto-tests : on ne touche pas au fichier de réglages.</summary>
+        public static bool ReadOnly;
+
         public void Save()
         {
+            if (ReadOnly) return;
             try
             {
                 Directory.CreateDirectory(Folder);
@@ -206,6 +261,8 @@ namespace SplitApp
                 foreach (KeyValuePair<string, double[]> kv in RatioTable)
                     l.Add("ratio." + kv.Key + "=" + Ui.Inv(kv.Value[0]) + ";" + Ui.Inv(kv.Value[1]));
                 foreach (Template t in Templates) l.Add("template=" + t.Encode());
+                l.Add("perDesktop=" + (PerDesktop ? "1" : "0")); l.Add("desk=" + Desk);
+                foreach (KeyValuePair<string, string> kv in DeskLayouts) l.Add("desk." + kv.Key + "=" + kv.Value);
                 File.WriteAllLines(FilePath, l.ToArray(), new UTF8Encoding(false));
             }
             catch (Exception) { }
