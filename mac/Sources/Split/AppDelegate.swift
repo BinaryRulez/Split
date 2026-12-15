@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WindowManager.startResizeWatcher()
         WindowManager.startDockWatcher()
         WindowManager.startTitleDoubleClickWatcher()
+        WindowManager.startSpaceWatcher()
         if !HotKey.shared.register() { showConflictAlert() }
 
         if !AXIsProcessTrusted() {
@@ -123,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showMenu() {
         SwapOverlay.shared.dismiss()
+        WindowManager.checkDesk()
         item.menu = buildMenu()
         item.button?.performClick(nil)
         item.menu = nil
@@ -157,7 +159,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                              #selector(doToggle)))
         m.addItem(.separator())
 
-        info(m, tr("Arrange — ", "Organiser — ") + (LayoutChoice.all.first { $0.isCurrent(p) }?.name ?? ""))
+        var arrange = tr("Arrange — ", "Organiser — ")
+        if p.perDesktop, let d = WindowManager.currentDesk, d.total > 1 {
+            arrange += d.number > 0 ? tr("desktop \(d.number) — ", "bureau \(d.number) — ") : tr("full screen — ", "plein écran — ")
+        }
+        info(m, arrange + (LayoutChoice.all.first { $0.isCurrent(p) }?.name ?? ""))
         let tilesItem = NSMenuItem()
         let tiles = LayoutTilesView()
         tiles.onPick = { [weak self] c in self?.pickLayout(c) }
@@ -326,6 +332,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let stageItem = actionItem(tr("Turn off Stage Manager during the split", "Désactiver Stage Manager pendant le split"), #selector(toggleStageManager))
         stageItem.state = p.manageStageManager ? .on : .off
         m.addItem(stageItem)
+        let deskItem = actionItem(tr("One layout per desktop (Space)", "Une disposition par bureau (Space)"), #selector(togglePerDesktop))
+        deskItem.state = p.perDesktop ? .on : .off
+        m.addItem(deskItem)
         let toastItem = actionItem(tr("Show “Split on” on screen", "Afficher « Split activé » à l'écran"), #selector(toggleToast))
         toastItem.state = p.showToast ? .on : .off
         m.addItem(toastItem)
@@ -662,6 +671,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleStageManager() { Prefs.shared.manageStageManager.toggle() }
     @objc private func toggleToast() { Prefs.shared.showToast.toggle() }
+    @objc private func togglePerDesktop() { Prefs.shared.perDesktop.toggle() }
     @objc private func setSwapPreset(_ s: NSMenuItem) {
         guard s.tag >= 0, s.tag < Self.swapPresets.count else { return }
         Prefs.shared.quickSwapMods = Self.swapPresets[s.tag]

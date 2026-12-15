@@ -63,6 +63,7 @@ The shortcut and the quick placement keys can be changed in the menu.
 | **Quick placement** | Hold the keys during a split: a single panel in the middle of the screen shows the layout with the icon of the app in each zone. Drag an icon to another zone to swap, outside the zones to detach it, or drag in any other window, minimized ones included. Change the layout on the fly, and give a window more or less room with − / + (1 % per click, keep pressing for a continuous change). |
 | **Detached windows** | Move a window of the split by hand, minimize it or maximize it: it leaves the split, its zone becomes free (orange badge on the icon) and the other windows stay where they are. Fill the zone again from quick placement. |
 | **Window order** | Choose which app, or which exact window, goes in each position, or leave it automatic (most recent window). |
+| **Virtual desktops** | Each desktop (Spaces on the Mac, *Task view* desktops on Windows) has its own split: turning Split on or off only acts on the desktop you are on, with its own windows. Each desktop also keeps its own layout, window order, proportions and spacing; a new desktop starts from a copy of the current one. Turn off *One layout per desktop* in the menu to share one layout between all desktops. |
 | **Templates** | Save the current setup (layout, proportions, spacing and the windows in place) and bring it back in one click. |
 | **Spacing** | 0 to 24 px between windows. |
 | **English / French** | Follows the system language by default; change it from the menu (*Language*). |

@@ -56,6 +56,82 @@ namespace SplitApp
 
         public static bool Active { get { return Split.Count > 0; } }
 
+        // ---- Bureaux virtuels : chaque bureau a son propre split (actif ou non) ----
+
+        sealed class DeskState
+        {
+            public List<Placed> Split = new List<Placed>();
+            public List<Placed> SwappedOut = new List<Placed>();
+            public IntPtr[] Remembered = new IntPtr[0];
+        }
+        static readonly Dictionary<string, DeskState> desks = new Dictionary<string, DeskState>();
+        static string desk;
+        /// <summary>Quelques fenêtres visibles sur le bureau actuel (pour reconnaître le bureau unique quand il reçoit un identifiant).</summary>
+        static IntPtr[] seen = new IntPtr[0];
+        static DateTime seenAt = DateTime.MinValue;
+
+        /// <summary>Bureau virtuel affiché : "" tant qu'il n'y en a qu'un.</summary>
+        public static string Desk { get { return desk ?? ""; } }
+
+        /// <summary>Appelé en continu : si on a changé de bureau virtuel, on range le split du bureau quitté
+        /// (ses fenêtres restent où elles sont) et on reprend celui du bureau affiché.</summary>
+        static void CheckDesk()
+        {
+            string now = Desktops.Current();
+            if (desk == null)
+            {
+                desk = now;
+                Prefs.P.SwitchDesk(now);   // au démarrage : la disposition du bureau affiché
+                return;
+            }
+            if (now == desk)
+            {
+                if (desk.Length == 0 && (DateTime.Now - seenAt).TotalSeconds > 1)
+                {
+                    seenAt = DateTime.Now;
+                    seen = Win.Ordered().Take(8).Select(w => w.Hwnd).ToArray();
+                }
+                return;
+            }
+            if (desk.Length == 0 && !desks.ContainsKey(now))
+            {
+                // On vient de créer un 2e bureau : Windows donne enfin un identifiant au bureau unique.
+                // Si ses fenêtres sont toujours visibles, on n'a pas bougé : c'est le même bureau.
+                IntPtr[] alive = seen.Where(Win.Alive).ToArray();
+                bool stayed = alive.Length == 0 || alive.Count(h => !Win.IsCloaked(h)) * 2 >= alive.Length;
+                if (stayed)
+                {
+                    desk = now;
+                    Prefs.P.Desk = now;
+                    Prefs.P.Save();
+                    return;
+                }
+                // On est passé sur le nouveau bureau : l'autre identifiant est celui du bureau quitté.
+                string[] ids = Desktops.All();
+                if (ids.Length == 2 && Array.IndexOf(ids, now) >= 0)
+                {
+                    desk = ids[0] == now ? ids[1] : ids[0];
+                    Prefs.P.Desk = desk;
+                }
+            }
+            if (Quick.Visible) Quick.Dismiss();
+            DeskState old = new DeskState();
+            old.Split = Split; old.SwappedOut = new List<Placed>(swappedOut); old.Remembered = remembered;
+            desks[desk] = old;
+            DeskState next;
+            if (!desks.TryGetValue(now, out next)) next = new DeskState();
+            desks.Remove(now);
+            Split = next.Split;
+            swappedOut.Clear(); swappedOut.AddRange(next.SwappedOut);
+            remembered = next.Remembered;
+            dragging = -1;
+            generation++;
+            lastArrange = DateTime.Now;   // le temps que Windows finisse d'afficher le bureau
+            desk = now;
+            Prefs.P.SwitchDesk(now);
+            OnChange();
+        }
+
         public static void OnChange() { if (Changed != null) Changed(); }
 
         public static int FreeCount { get { return Split.Where(p => p.Detached).Count(); } }
@@ -466,6 +542,7 @@ namespace SplitApp
 
         public static void Poll()
         {
+            CheckDesk();
             if (Split.Count == 0) { dragging = -1; return; }
             AliveSplit();
             if (dragging < 0 && (DateTime.Now - lastArrange).TotalMilliseconds < 1000) return;

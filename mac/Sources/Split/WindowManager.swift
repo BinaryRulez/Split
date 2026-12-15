@@ -56,9 +56,69 @@ enum WindowManager {
     private static var revived: [AXUIElement] = []
     private static var busy = false
 
+    // MARK: Bureaux (Spaces) : chaque bureau a son propre split, actif ou non
+
+    private struct DeskState {
+        var lastSplit: [Placed] = []
+        var swappedOut: [Placed] = []
+        var reMinimize: [AXUIElement] = []
+        var remembered: [(pid: pid_t, wid: CGWindowID)?] = []
+        var stageManagerWasOn = false
+        var fullScreenWindow: AXUIElement?
+        var display: CGDirectDisplayID?
+    }
+    private static var desks: [String: DeskState] = [:]
+    private static var desk: String?
+    /// Écran du split en cours : c'est le bureau de cet écran qui compte.
+    static var splitDisplay: CGDirectDisplayID?
+    /// Bureau affiché (numéro et nombre de bureaux), pour le menu.
+    static var currentDesk: Spaces.Current?
+
+    /// Si on a changé de bureau, on range le split du bureau quitté (ses fenêtres restent où elles sont)
+    /// et on reprend celui du bureau affiché. Appelé quand macOS change de bureau, et avant chaque action.
+    static func checkDesk() {
+        let info = Spaces.current(on: canRestore() ? splitDisplay : nil)
+        currentDesk = info
+        let now = info?.key ?? ""
+        guard let old = desk else {
+            desk = now
+            Prefs.shared.switchDesk(now)   // au démarrage : la disposition du bureau affiché
+            return
+        }
+        guard now != old else { return }
+        SwapOverlay.shared.dismiss()
+        desks[old] = DeskState(lastSplit: lastSplit, swappedOut: swappedOut, reMinimize: reMinimize, remembered: remembered,
+                               stageManagerWasOn: stageManagerWasOn, fullScreenWindow: fullScreenWindow, display: splitDisplay)
+        let next = desks.removeValue(forKey: now) ?? DeskState()
+        lastSplit = next.lastSplit
+        swappedOut = next.swappedOut
+        reMinimize = next.reMinimize
+        remembered = next.remembered
+        stageManagerWasOn = next.stageManagerWasOn
+        fullScreenWindow = next.fullScreenWindow
+        splitDisplay = next.display
+        dragging = nil
+        lastArrange = Date()   // le temps que macOS finisse d'afficher le bureau
+        generation += 1
+        desk = now
+        Prefs.shared.switchDesk(now)
+        onChange()
+    }
+
+    static func startSpaceWatcher() {
+        checkDesk()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                                          object: nil, queue: .main) { _ in
+            checkDesk()
+            // L'animation de changement de bureau peut finir un peu après la notification.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { checkDesk() }
+        }
+    }
+
     /// Un appui = split. Appui suivant (si rien n'a bougé entre-temps) = retour à la disposition d'avant.
     static func toggle(splitMessage: String? = nil) {
         guard !busy, ensureTrusted() else { return }
+        checkDesk()
         if canRestore() {
             restore()
             if Prefs.shared.showToast {
@@ -473,6 +533,7 @@ enum WindowManager {
         }
 
         lastSplit = placed
+        splitDisplay = Spaces.displayID(screen)
         lastArrange = Date()
         dragging = nil
         swappedOut = []

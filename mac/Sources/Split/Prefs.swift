@@ -115,6 +115,33 @@ final class Prefs {
         d.set(label, forKey: "keyLabel")
     }
 
+    /// Chaque bureau (Space) a sa propre disposition : nombre de fenêtres, apps, proportions, espacement.
+    var perDesktop: Bool {
+        get { d.object(forKey: "perDesktop") as? Bool ?? true }
+        set { d.set(newValue, forKey: "perDesktop") }
+    }
+    /// Bureau auquel appartient la disposition actuelle.
+    var desk: String {
+        get { d.string(forKey: "desk") ?? "" }
+        set { d.set(newValue, forKey: "desk") }
+    }
+    /// On passe sur un autre bureau : on range la disposition du bureau quitté et on reprend celle du nouveau.
+    /// Un bureau jamais vu démarre avec une copie de la disposition actuelle.
+    func switchDesk(_ to: String) {
+        guard to != desk else { return }
+        if perDesktop {
+            var all = d.dictionary(forKey: "desks") as? [String: [String: Any]] ?? [:]
+            all[desk] = Template.fromCurrent("desk", self).dict
+            if let saved = all[to], let t = Template(dict: saved) {
+                t.apply(to: self)
+                ratioTable = t.ratios
+            }
+            all[to] = nil
+            d.set(all, forKey: "desks")
+        }
+        desk = to
+    }
+
     /// Dispositions enregistrées sous un nom (menu « Templates »).
     var templates: [Template] {
         get { ((d.array(forKey: "templates") as? [[String: Any]]) ?? []).compactMap { Template(dict: $0) } }

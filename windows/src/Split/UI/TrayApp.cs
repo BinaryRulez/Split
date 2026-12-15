@@ -215,7 +215,8 @@ namespace SplitApp
             m.Add(new ToolStripSeparator());
 
             // Dispositions
-            m.Add(Header(L.T("Arrange", "Organiser")));
+            int deskNo = Desktops.All().Length > 1 ? Desktops.Number(WM.Desk) : 0;
+            m.Add(Header(deskNo > 0 && p.PerDesktop ? L.F("Arrange — desktop {0}", "Organiser — bureau {0}", deskNo) : L.T("Arrange", "Organiser")));
             foreach (LayoutChoice c in LayoutChoice.All)
             {
                 LayoutChoice cc = c;
@@ -236,6 +237,7 @@ namespace SplitApp
             m.Add(QuickMenu());
             m.Add(HotkeyMenu());
             m.Add(Item(L.T("Show notifications", "Afficher les notifications"), delegate { p.ShowToast = !p.ShowToast; p.Save(); }, p.ShowToast));
+            m.Add(Item(L.T("One layout per virtual desktop", "Une disposition par bureau virtuel"), delegate { p.PerDesktop = !p.PerDesktop; p.Save(); }, p.PerDesktop));
             m.Add(Item(L.T("Start with Windows", "Lancer au démarrage de Windows"), delegate { Installer.SetAutostart(!Installer.Autostart); }, Installer.Autostart));
             m.Add(LanguageMenu());
             m.Add(new ToolStripSeparator());
