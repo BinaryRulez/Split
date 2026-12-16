@@ -125,17 +125,45 @@ enum Updater {
     static func install() {
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Split-update.log").path
         let url = "https://github.com/\(AppInfo.repository)/releases/latest/download/install.sh"
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = ["-c", "curl -fsSL '\(url)' | /bin/bash > '\(log)' 2>&1"]
-        do {
-            try p.run()
+        let rc = spawnDetached(["/bin/bash", "-c", "curl -fsSL '\(url)' | /bin/bash > '\(log)' 2>&1"])
+        if rc == 0 {
             if Prefs.shared.showToast { Toast.show(tr("Updating Split…", "Mise à jour de Split…"), symbol: "arrow.down.circle.fill", color: .systemBlue) }
-        } catch {
+            // A successful update stops this copy of Split. Still running after 2 minutes: something went wrong.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { reportStuckUpdate(log: log) }
+        } else {
             Front.show()
-            alert(tr("Update failed", "La mise à jour a échoué"), error.localizedDescription)
+            alert(tr("Update failed", "La mise à jour a échoué"), String(cString: strerror(rc)))
             Front.hide()
         }
+    }
+
+    private static func reportStuckUpdate(log: String) {
+        let lines = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "")
+            .split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let a = NSAlert()
+        a.messageText = tr("The update did not finish", "La mise à jour n'a pas abouti")
+        a.informativeText = (lines.last.map { tr("Last step: ", "Dernière étape : ") + $0 + "\n\n" } ?? "")
+            + tr("If macOS asked to let “codesign” use the keychain, the request may be waiting behind other windows. You can also update from Terminal with the command of the README.",
+                 "Si macOS a demandé l'accès au trousseau pour « codesign », la demande attend peut-être derrière d'autres fenêtres. Tu peux aussi mettre à jour depuis le Terminal avec la commande du README.")
+        a.addButton(withTitle: "OK")
+        a.addButton(withTitle: tr("Show the log", "Voir le journal"))
+        Front.show()
+        if Front.run(a) == .alertSecondButtonReturn { NSWorkspace.shared.open(URL(fileURLWithPath: log)) }
+        Front.hide()
+    }
+
+    /// Starts a process in its own session. install.sh stops Split before replacing it, and macOS then
+    /// kills every process left in Split's process group: a plain child process (as in 4.0 and 4.1)
+    /// died with Split, halfway through the update. In its own session, it survives and finishes.
+    static func spawnDetached(_ args: [String]) -> Int32 {
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
+        var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) } + [nil]
+        defer { for a in argv { free(a) } }
+        var pid: pid_t = 0
+        return posix_spawn(&pid, args[0], nil, &attr, &argv, environ)
     }
 
     private static func alert(_ title: String, _ text: String) {

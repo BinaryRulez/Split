@@ -33,6 +33,18 @@ enum SelfTest {
         p.switchDesk("selftest-a")
         check(p.count == 2 && p.desk == "selftest-a", "one layout for all desktops when the option is off")
 
+        // The updater runs install.sh in its own session (own process group), so that it survives when install.sh stops Split.
+        let marker = NSTemporaryDirectory() + "split-selftest-\(getpid())"
+        let rc = Updater.spawnDetached(["/bin/bash", "-c", "ps -o pgid= -p $$ > '\(marker)'; ps -o pgid= -p \(getpid()) >> '\(marker)'"])
+        var sessions: [String] = []
+        for _ in 0..<50 where sessions.count < 2 {
+            usleep(100_000)
+            sessions = ((try? String(contentsOfFile: marker, encoding: .utf8)) ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        try? FileManager.default.removeItem(atPath: marker)
+        print("      process groups (updater, Split): \(sessions)")
+        check(rc == 0 && sessions.count == 2 && sessions[0] != sessions[1], "the updater runs in its own session")
+
         // On ne laisse pas de traces dans les réglages.
         for k in ["perDesktop", "desk", "desks", "count", "slots", "layout3", "gap", "ratios"] {
             UserDefaults.standard.removeObject(forKey: k)

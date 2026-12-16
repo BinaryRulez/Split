@@ -4,6 +4,15 @@ All notable changes to Split. Versions follow [Semantic Versioning](https://semv
 the Windows and macOS apps. CI publishes a GitHub release for each version listed here when `VERSION` is
 bumped on `main`.
 
+## [4.2.1] - 2026-12-16
+
+### Fixed
+- macOS: *Check for updates › Install* did nothing. The update ran as a child process of Split, which macOS
+  can stop together with Split before it finishes. It now runs in its own session, finishes, then starts
+  the new version. If an update still has not finished after 2 minutes, Split says so and shows its log.
+- **From 4.0 or 4.1 on a Mac, update once from Terminal** with the install command of the README;
+  the menu works again from 4.2.1 on.
+
 ## [4.2.0] - 2026-12-15
 
 ### Added
