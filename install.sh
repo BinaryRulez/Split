@@ -142,9 +142,10 @@ fi
 
 # The current permission stays valid if the installed version was signed with the same certificate.
 KEEP_PERMISSION=0
-if [ "${SIGNED_STABLE}" = "1" ] && [ -d "${APP_DIR}" ] &&
-   codesign -dvv "${APP_DIR}" 2>&1 | grep -q "Authority=${SIGN_ID}"; then
-  KEEP_PERMISSION=1
+# (Output read into a variable: with `set -o pipefail`, `codesign | grep -q` can fail when grep stops early.)
+if [ "${SIGNED_STABLE}" = "1" ] && [ -d "${APP_DIR}" ]; then
+  OLD_SIGNATURE="$(codesign -dvv "${APP_DIR}" 2>&1 || true)"
+  case "${OLD_SIGNATURE}" in *"Authority=${SIGN_ID}"*) KEEP_PERMISSION=1 ;; esac
 fi
 
 stop_running

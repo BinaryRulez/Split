@@ -4,6 +4,16 @@ All notable changes to Split. Versions follow [Semantic Versioning](https://semv
 the Windows and macOS apps. CI publishes a GitHub release for each version listed here when `VERSION` is
 bumped on `main`.
 
+## [4.2.1] - 2026-12-16
+
+### Fixed
+- macOS: after *Check for updates › Install*, nothing seemed to happen. The update now runs in its own
+  session, so it cannot be stopped together with Split, and if it has not finished after 2 minutes,
+  Split says so and shows its log.
+- macOS: the update could reset the Accessibility permission even when the installed version was
+  already signed with Split's local certificate, so Split had to be allowed again after updating.
+  The check of the previous signature is more robust.
+
 ## [4.2.0] - 2026-12-15
 
 ### Added
