@@ -11,6 +11,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using BinaryRulez;
 using Microsoft.Win32;
 
 namespace SplitApp
@@ -42,7 +43,8 @@ namespace SplitApp
         readonly SynchronizationContext ui;
         readonly EventWaitHandle exitEvent;
         readonly RegisteredWaitHandle exitWait;
-        bool updateChecking, exiting;
+        readonly UpdateMenu updates;
+        bool exiting;
 
         static readonly uint[][] HotPresets = new uint[][]
         {
@@ -65,9 +67,14 @@ namespace SplitApp
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
             ui = SynchronizationContext.Current;
 
+            updates = new UpdateMenu(tray, AppInfo.Name, AppInfo.Version, FindUpdate, () => L.Fr) { LogError = Log.Error };
             menu.ShowImageMargin = true;
             menu.ShowCheckMargin = true;
-            menu.Opening += delegate { BuildMenu(); };
+            menu.Opening += (s, e) =>
+            {
+                BuildMenu();
+                e.Cancel = false; // WinForms cancels the first opening, because the menu was still empty
+            };
             tray.ContextMenuStrip = menu;
             tray.MouseClick += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) WM.Toggle(null); };
             UpdateIcon();
@@ -242,9 +249,7 @@ namespace SplitApp
             m.Add(LanguageMenu());
             m.Add(new ToolStripSeparator());
             m.Add(Header(L.F("Split {0} for Windows", "Split {0} pour Windows", AppInfo.VersionText)));
-            ToolStripMenuItem upd = Item(updateChecking ? L.T("Checking for updates…", "Recherche de mise à jour…") : L.T("Check for updates", "Rechercher une mise à jour"), CheckForUpdate, false);
-            upd.Enabled = !updateChecking;
-            m.Add(upd);
+            updates.AddTo(m);
             m.Add(Item(L.T("Website (GitHub)", "Site web (GitHub)"), delegate { OpenUrl(AppInfo.RepoUrl); }, false));
             m.Add(Item(L.T("Uninstall Split…", "Désinstaller Split…"), Uninstall, false));
             m.Add(Item(L.T("Quit Split", "Quitter Split"), delegate { Quit(); }, false));
@@ -511,51 +516,11 @@ namespace SplitApp
             catch (Exception ex) { Log.Error("Open " + url, ex); }
         }
 
-        void CheckForUpdate()
+        static AppUpdate FindUpdate()
         {
-            if (updateChecking) return;
-            updateChecking = true;
-            Task.Run(delegate
-            {
-                Updater.ReleaseInfo r = null;
-                Exception error = null;
-                try { r = Updater.GetLatest(); }
-                catch (Exception ex) { error = ex; Log.Error("Update check", ex); }
-                ui.Post(delegate { OnLatest(r, error); }, null);
-            });
-        }
-
-        void OnLatest(Updater.ReleaseInfo r, Exception error)
-        {
-            updateChecking = false;
-            if (error != null)
-            {
-                MessageBox.Show(L.F("Could not check for updates: {0}", "Impossible de rechercher une mise à jour : {0}", error.Message), AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            if (!Updater.IsNewer(r))
-            {
-                MessageBox.Show(L.F("You have the latest version ({0}).", "Tu as la dernière version ({0}).", AppInfo.VersionText), AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            string text = L.F("Split {0} is available (you have {1}).\n\nInstall it now? Split restarts automatically; your settings and templates are kept.",
-                              "Split {0} est disponible (tu as la {1}).\n\nL'installer maintenant ? Split redémarre tout seul, tes réglages et tes templates sont conservés.",
-                              r.Version.ToString(3), AppInfo.VersionText);
-            if (MessageBox.Show(text, L.T("Update available", "Mise à jour disponible"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            updateChecking = true;
-            Task.Run(delegate
-            {
-                try { Updater.DownloadAndInstall(r); }   // the new version's installer then asks this one to exit
-                catch (Exception ex)
-                {
-                    Log.Error("Update", ex);
-                    ui.Post(delegate
-                    {
-                        updateChecking = false;
-                        MessageBox.Show(L.F("Update failed: {0}", "La mise à jour a échoué : {0}", ex.Message), AppInfo.Name, MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }, null);
-                }
-            });
+            Updater.ReleaseInfo r = Updater.GetLatest();
+            // The new version's installer then asks this one to exit.
+            return Updater.IsNewer(r) ? new AppUpdate(r.Version, () => Updater.DownloadAndInstall(r)) : null;
         }
 
         void Uninstall()
@@ -576,6 +541,7 @@ namespace SplitApp
             Quick.Dismiss();
             tray.Visible = false;
             tray.Dispose();
+            updates.Dispose();
             if (exitWait != null) exitWait.Unregister(null);
             if (exitEvent != null) exitEvent.Dispose();
             ExitThread();

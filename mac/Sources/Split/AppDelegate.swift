@@ -397,6 +397,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         m.addItem(.separator())
         info(m, tr("Split \(AppInfo.version) for macOS", "Split \(AppInfo.version) pour macOS"))
+        if let version = Updater.available {
+            let install = actionItem(tr("Install update \(version)", "Installer la mise à jour \(version)"), #selector(installUpdate))
+            install.attributedTitle = NSAttributedString(string: install.title, attributes: [.font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)])
+            install.isEnabled = !Updater.installing
+            m.addItem(install)
+        }
         m.addItem(actionItem(tr("Check for updates…", "Rechercher une mise à jour…"), #selector(checkUpdates)))
         m.addItem(actionItem(tr("Website (GitHub)", "Site web (GitHub)"), #selector(openWebsite)))
         m.addItem(actionItem(tr("Uninstall Split…", "Désinstaller Split…"), #selector(uninstall)))
@@ -613,6 +619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Lang.setting = s.representedObject as? String ?? "auto"
         updateIcon()
     }
+    @objc private func installUpdate() { Updater.installAvailable() }
     @objc private func checkUpdates() { Updater.checkInteractively() }
     @objc private func openWebsite() { NSWorkspace.shared.open(AppInfo.repoURL) }
     @objc private func uninstall() {

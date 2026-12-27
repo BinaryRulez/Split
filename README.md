@@ -67,7 +67,7 @@ The shortcut and the quick placement keys can be changed in the menu.
 | **Templates** | Save the current setup (layout, proportions, spacing and the windows in place) and bring it back in one click. |
 | **Spacing** | 0 to 24 px between windows. |
 | **English / French** | Follows the system language by default; change it from the menu (*Language*). |
-| **Updates** | Menu › *Check for updates*, or run the install command again. Downloads are checked against their SHA-256. |
+| **Updates** | Menu › *Check for updates*, then click the notification (Windows) or *Install* (macOS). Later: menu › *Install update x.y.z*. Or run the install command again. Downloads are checked against their SHA-256. |
 
 **On the Mac only:** Split keeps the windows above a Dock that is always shown (and uses the whole height when the Dock hides itself), can turn Stage Manager off during the split, and a double-click on a title bar detaches the window and fills the screen, like macOS does; double-click again to put it back in its zone.
 

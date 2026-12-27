@@ -58,15 +58,22 @@ enum AppInfo {
 enum Updater {
     struct Release { let version: String; let page: URL }
 
-    static func latest(_ done: @escaping (Result<Release, Error>) -> Void) {
+    /// Newer version found by the last check: "Install update" stays in the menu.
+    private(set) static var available: String?
+    private(set) static var installing = false
+
+    /// The latest release, or nil if there is none.
+    static func latest(_ done: @escaping (Result<Release?, Error>) -> Void) {
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(AppInfo.repository)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("Split/\(AppInfo.version)", forHTTPHeaderField: "User-Agent")
         req.timeoutInterval = 20
-        URLSession.shared.dataTask(with: req) { data, _, error in
-            let result: Result<Release, Error>
+        URLSession.shared.dataTask(with: req) { data, response, error in
+            let result: Result<Release?, Error>
             if let error = error {
                 result = .failure(error)
+            } else if (response as? HTTPURLResponse)?.statusCode == 404 {
+                result = .success(nil)
             } else if let data = data,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let tag = json["tag_name"] as? String {
@@ -100,11 +107,18 @@ enum Updater {
             switch result {
             case .failure(let e):
                 alert(tr("Could not check for updates", "Impossible de rechercher une mise à jour"), e.localizedDescription)
-            case .success(let r):
-                guard isNewer(r.version, than: AppInfo.version) else {
+            case .success(let latest):
+                let before = available
+                guard let r = latest, isNewer(r.version, than: AppInfo.version) else {
+                    available = nil
+                    if let before = before {
+                        alertWithdrawn(before)
+                        return
+                    }
                     alert(tr("Split is up to date", "Split est à jour"), tr("You have the latest version (\(AppInfo.version)).", "Tu as la dernière version (\(AppInfo.version))."))
                     return
                 }
+                available = r.version
                 let a = NSAlert()
                 a.messageText = tr("Split \(r.version) is available", "Split \(r.version) est disponible")
                 a.informativeText = tr("You have \(AppInfo.version). Split restarts by itself after the update; your settings, templates and Accessibility permission are kept.",
@@ -121,12 +135,38 @@ enum Updater {
         }
     }
 
+    /// "Install update" in the menu. Looked up again first: the release may have been withdrawn since.
+    static func installAvailable() {
+        guard let offered = available, !installing else { return }
+        latest { result in
+            switch result {
+            case .success(let r?) where isNewer(r.version, than: AppInfo.version):
+                available = r.version
+                install()
+            case .success:
+                available = nil
+                Front.show()
+                alertWithdrawn(offered)
+                Front.hide()
+            case .failure(let e):
+                Front.show()
+                alert(tr("Update failed", "La mise à jour a échoué"), e.localizedDescription)
+                Front.hide()
+            }
+        }
+    }
+
+    private static func alertWithdrawn(_ version: String) {
+        alert(tr("Update \(version) no longer exists", "La mise à jour \(version) n'existe plus"), "")
+    }
+
     /// Runs the latest release's install.sh in the background (it stops this copy, replaces it and starts the new one).
     static func install() {
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Split-update.log").path
         let url = "https://github.com/\(AppInfo.repository)/releases/latest/download/install.sh"
         let rc = spawnDetached(["/bin/bash", "-c", "curl -fsSL '\(url)' | /bin/bash > '\(log)' 2>&1"])
         if rc == 0 {
+            installing = true
             if Prefs.shared.showToast { Toast.show(tr("Updating Split…", "Mise à jour de Split…"), symbol: "arrow.down.circle.fill", color: .systemBlue) }
             // A successful update stops this copy of Split. Still running after 2 minutes: something went wrong.
             DispatchQueue.main.asyncAfter(deadline: .now() + 120) { reportStuckUpdate(log: log) }
@@ -138,6 +178,7 @@ enum Updater {
     }
 
     private static func reportStuckUpdate(log: String) {
+        installing = false
         let lines = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "")
             .split(separator: "\n").map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         let a = NSAlert()
