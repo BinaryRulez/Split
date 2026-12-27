@@ -10,6 +10,7 @@ bumped on `main`.
 - Updates work the same way as in the other BinaryRulez apps. When one is found, click the notification to install it.
 - Too late to click? *Install update x.y.z* stays in the right-click menu, next to *Check for updates*.
 - If the update has been withdrawn in the meantime, a message says so and the menu entry goes away.
+- Windows: fixed the very first right-click after a start, which did not open the menu.
 - macOS: after *Later*, *Install update x.y.z* stays in the menu, with the same message if it has been withdrawn.
 
 ## [4.2.1] - 2026-12-16

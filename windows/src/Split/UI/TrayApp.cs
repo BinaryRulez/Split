@@ -70,7 +70,11 @@ namespace SplitApp
             updates = new UpdateMenu(tray, AppInfo.Name, AppInfo.Version, FindUpdate, () => L.Fr) { LogError = Log.Error };
             menu.ShowImageMargin = true;
             menu.ShowCheckMargin = true;
-            menu.Opening += delegate { BuildMenu(); };
+            menu.Opening += (s, e) =>
+            {
+                BuildMenu();
+                e.Cancel = false; // WinForms cancels the first opening, because the menu was still empty
+            };
             tray.ContextMenuStrip = menu;
             tray.MouseClick += delegate (object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) WM.Toggle(null); };
             UpdateIcon();
