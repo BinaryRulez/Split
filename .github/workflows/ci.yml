@@ -1,40 +1,47 @@
 name: CI
 
-# Every push and pull request is built and tested on Windows and on macOS.
-# A push to main whose VERSION holds a version without a release publishes that release,
-# with both apps: Split.exe (Windows) and Split.zip (macOS).
+# Pull request: a quick build and test. What passes is kept.
+# Merge: when VERSION holds a version that has no release yet, what the pull request has built and tested is published as it is (.github/plan.sh).
+# GitHub can take a quarter of an hour to lend a Mac. Windows does not wait for it: the release then starts with the Mac app
+# of the previous one, which the new one replaces as soon as it is built and tested.
+
 on:
   push:
     branches: [main]
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', LICENSE]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: false
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  version:
-    name: Read version
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      run: ${{ steps.plan.outputs.run }}
+      todo: ${{ steps.plan.outputs.todo }}
     steps:
       - uses: actions/checkout@v7
-      - id: version
-        run: |
-          v="$(tr -d '[:space:]' < VERSION)"
-          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::VERSION must contain MAJOR.MINOR.PATCH, found '$v'"; exit 1; }
-          grep -q "^## \[$v\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $v"; exit 1; }
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "Version $v"
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/plan.sh VERSION release-windows release-mac
 
   windows:
     name: Windows - build and test
-    needs: version
+    needs: plan
+    if: contains(needs.plan.outputs.todo, 'release-windows')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -55,17 +62,18 @@ jobs:
 
       - name: Smoke tests
         shell: pwsh
-        run: ./windows/tests/smoke.ps1 -Exe out/Split.exe -ExpectedVersion ${{ needs.version.outputs.version }}
+        run: ./windows/tests/smoke.ps1 -Exe out/Split.exe -ExpectedVersion ${{ needs.plan.outputs.version }}
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Split-windows
+          name: release-windows
           path: out/Split.exe
           if-no-files-found: error
 
   mac:
     name: macOS - build and test
-    needs: version
+    needs: plan
+    if: contains(needs.plan.outputs.todo, 'release-mac')
     # Intel image: GitHub's Apple Silicon macOS runners are often short of capacity. The app is still
     # built for both Apple Silicon and Intel (universal binary).
     runs-on: macos-15-intel
@@ -94,29 +102,44 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Split-mac
+          name: release-mac
           path: mac/dist/Split.zip
           if-no-files-found: error
 
   release:
     name: Publish release
-    needs: [version, windows, mac]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [plan, windows]
+    # The build is skipped when the pull request has done it.
+    if: "!cancelled() && !failure() && needs.plan.outputs.publish == 'true'"
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
         with:
+          name: release-windows
           path: dist
-          merge-multiple: true
+          run-id: ${{ contains(needs.plan.outputs.todo, 'release-windows') && github.run_id || needs.plan.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Mac app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.plan.outputs.run }}
+        run: |
+          if ${{ contains(needs.plan.outputs.todo, 'release-mac') }}; then
+            gh release download --pattern Split.zip --dir dist # the previous one, for a few minutes
+          else
+            gh run download "$RUN" --name release-mac --dir dist
+          fi
 
       - name: Create the release if this version is new
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           tag="v$VERSION"
           if gh release view "$tag" > /dev/null 2>&1; then
@@ -150,3 +173,27 @@ jobs:
           sed -i 's#BinaryRulez/Split#${{ github.repository }}#g' notes.md
           gh release create "$tag" dist/Split.exe dist/Split.zip dist/SHA256SUMS.txt dist/install.sh dist/install.ps1 \
             --title "Split $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+
+  release-mac:
+    name: Add the Mac app
+    needs: [plan, mac, release]
+    if: "!cancelled() && needs.mac.result == 'success' && needs.release.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v${{ needs.plan.outputs.version }}
+      ZIP: Split.zip
+    steps:
+      - name: Replace the previous one
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name release-mac --dir dist
+          gh release download "$TAG" --pattern SHA256SUMS.txt --dir dist
+          cd dist
+          sed -i "/ $ZIP\$/d" SHA256SUMS.txt
+          sha256sum "$ZIP" >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" "$ZIP" SHA256SUMS.txt --clobber
