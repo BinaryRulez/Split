@@ -2,8 +2,8 @@ name: CI
 
 # Pull request: a quick build and test. What passes is kept.
 # Merge: when VERSION holds a version that has no release yet, what the pull request has built and tested is published as it is (.github/plan.sh).
-# GitHub can take a quarter of an hour to lend a Mac. Windows does not wait for it: the release then starts with the Mac app
-# of the previous one, which the new one replaces as soon as it is built and tested.
+# GitHub can take a quarter of an hour to lend a Mac. Windows does not wait for it: the release then starts without the Mac app,
+# which is attached as soon as it is built and tested. Until then, Macs keep being offered the release before.
 
 on:
   push:
@@ -130,9 +130,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ needs.plan.outputs.run }}
         run: |
-          if ${{ contains(needs.plan.outputs.todo, 'release-mac') }}; then
-            gh release download --pattern Split.zip --dir dist # the previous one, for a few minutes
-          else
+          # Not built yet: the release goes out without it, and "Add the Mac app" attaches it a few minutes later.
+          # Never the previous zip under the new number: a Mac would see the new version and install the old app.
+          # Meanwhile the Mac side (install.sh, the app's updater, the ring) keeps using the release before.
+          if ! ${{ contains(needs.plan.outputs.todo, 'release-mac') }}; then
             gh run download "$RUN" --name release-mac --dir dist
           fi
 
@@ -149,7 +150,7 @@ jobs:
           # Install scripts published with the release, pointing to this repository (useful for forks).
           sed 's#BinaryRulez/Split#${{ github.repository }}#g' install.sh > dist/install.sh
           sed 's#BinaryRulez/Split#${{ github.repository }}#g' install.ps1 > dist/install.ps1
-          (cd dist && sha256sum Split.exe Split.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd dist && sha256sum Split.exe $(ls Split.zip 2> /dev/null) > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
           # Release notes = the CHANGELOG section of this version.
           awk -v v="$VERSION" '/^## \[/ { p = index($0, "[" v "]") > 0; next } p' CHANGELOG.md > notes.md
@@ -171,7 +172,7 @@ jobs:
           Already installed? Right-click the Split icon › *Check for updates*.
           NOTES
           sed -i 's#BinaryRulez/Split#${{ github.repository }}#g' notes.md
-          gh release create "$tag" dist/Split.exe dist/Split.zip dist/SHA256SUMS.txt dist/install.sh dist/install.ps1 \
+          gh release create "$tag" dist/Split.exe $(ls dist/Split.zip 2> /dev/null) dist/SHA256SUMS.txt dist/install.sh dist/install.ps1 \
             --title "Split $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
 
   release-mac:
@@ -188,7 +189,7 @@ jobs:
       TAG: v${{ needs.plan.outputs.version }}
       ZIP: Split.zip
     steps:
-      - name: Replace the previous one
+      - name: Attach the Mac app
         run: |
           gh run download "$GITHUB_RUN_ID" --name release-mac --dir dist
           gh release download "$TAG" --pattern SHA256SUMS.txt --dir dist

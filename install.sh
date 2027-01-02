@@ -64,6 +64,20 @@ if [ "${1:-}" = "--uninstall" ]; then
   exit 0
 fi
 
+mac_release_base() {
+  _zip="$1"
+  _latest="https://github.com/${REPO}/releases/latest/download"
+  if curl -fsI -o /dev/null "${_latest}/${_zip}" 2>/dev/null; then echo "${_latest}"; return 0; fi
+  for _tag in $(curl -fsSL "https://github.com/${REPO}.git/info/refs?service=git-upload-pack" 2>/dev/null \
+      | LC_ALL=C grep -ao 'refs/tags/v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*' | sed 's#refs/tags/##' \
+      | sort -u | sort -t. -k1.2,1nr -k2,2nr -k3,3nr | head -5); do
+    if curl -fsI -o /dev/null "https://github.com/${REPO}/releases/download/${_tag}/${_zip}" 2>/dev/null; then
+      echo "https://github.com/${REPO}/releases/download/${_tag}"; return 0
+    fi
+  done
+  echo "${_latest}"
+}
+
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
 
@@ -72,7 +86,7 @@ if [ -n "${SPLIT_ZIP:-}" ]; then
   cp "${SPLIT_ZIP}" "${TMP}/${APP_NAME}.zip"
 else
   say "$(t "Looking for the latest version…" "Recherche de la dernière version…")"
-  BASE="https://github.com/${REPO}/releases/latest/download"
+  BASE="$(mac_release_base "${APP_NAME}.zip")"
   curl -fsSL "${BASE}/${APP_NAME}.zip" -o "${TMP}/${APP_NAME}.zip" || fail "$(t "Download failed" "Le téléchargement a échoué") (${BASE}/${APP_NAME}.zip)."
   if curl -fsSL "${BASE}/SHA256SUMS.txt" -o "${TMP}/SHA256SUMS.txt" 2>/dev/null; then
     grep " ${APP_NAME}.zip\$" "${TMP}/SHA256SUMS.txt" > "${TMP}/zip.sha256" || fail "$(t "SHA256SUMS.txt does not list ${APP_NAME}.zip." "SHA256SUMS.txt ne contient pas ${APP_NAME}.zip.")"

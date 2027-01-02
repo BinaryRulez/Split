@@ -62,7 +62,7 @@ enum Updater {
     private(set) static var available: String?
     private(set) static var installing = false
 
-    /// The latest release, or nil if there is none.
+    /// The latest release, or nil if there is none or its Mac app is not attached yet.
     static func latest(_ done: @escaping (Result<Release?, Error>) -> Void) {
         var req = URLRequest(url: URL(string: "https://api.github.com/repos/\(AppInfo.repository)/releases/latest")!)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -77,6 +77,12 @@ enum Updater {
             } else if let data = data,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let tag = json["tag_name"] as? String {
+                // Published before its Mac app is built: not an update for a Mac yet (a few minutes).
+                let assets = (json["assets"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+                guard assets.contains("Split.zip") else {
+                    RunLoop.main.perform(inModes: [.default]) { done(.success(nil)) }
+                    return
+                }
                 let page = (json["html_url"] as? String).flatMap(URL.init(string:)) ?? AppInfo.repoURL
                 result = .success(Release(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, page: page))
             } else {
