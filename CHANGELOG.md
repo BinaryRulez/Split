@@ -4,6 +4,12 @@ All notable changes to Split. Versions follow [Semantic Versioning](https://semv
 the Windows and macOS apps. CI publishes a GitHub release for each version listed here when `VERSION` is
 bumped on `main`.
 
+## [4.3.1] - 2027-01-02
+
+### Fixed
+- macOS: an update offered in the first minutes after a release could install the previous version and report a failure.
+  A release is now offered to Macs only once its Mac app is attached, and the install script takes the newest release that has it.
+
 ## [4.3.0] - 2026-12-27
 
 ### Changed
